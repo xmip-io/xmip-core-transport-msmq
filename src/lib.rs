@@ -9,8 +9,9 @@
 //! after it in a `multipart/related` POST to `http://<host>/msmq/<queue>`
 //! (MS-MQSRM). A Receive Location is the queue's HTTP end: it takes one
 //! POST, reads the envelope (`envelope.rs`) and the attachment it names
-//! (`mime.rs`), answers `200 OK`, and hands the attachment on as the Stream,
-//! bytes as they are. A Send Location composes the same envelope around a
+//! (`mime.rs`), hands the attachment on as the Stream, bytes as they are,
+//! and answers `200 OK` once the receive cycle has accepted it
+//! (`verdict`). A Send Location composes the same envelope around a
 //! Stream and POSTs it, over the http technology the manifest names as the
 //! carrier. The binary MSMQ protocol on port 1801 (MS-MQQB) is a machine's
 //! own and is not spoken here; SRMP is what MSMQ itself uses to cross one.
@@ -22,7 +23,7 @@
 //! formed.
 //!
 //! The origin URI is the queue with the message id as its fragment:
-//! `msmq://node-b/orders#uuid:7@node-a`. A send target is
+//! `msmq://receiver/orders#uuid:7@sender`. A send target is
 //! `msmq://<host>/<queue>`, the queue's HTTP URL
 //! `http://<host>/msmq/<queue>`, or MSMQ's own format name for it,
 //! `DIRECT=HTTP://<host>/msmq/<queue>` (`queue.rs`). Each has a guarded form —
@@ -252,9 +253,11 @@ impl Transport for MsmqTransport {
     /// The next message from whichever sender posts first, on the listener
     /// its open bound and the connections senders keep. The
     /// sender waits for its answer until the receive cycle has ended:
-    /// `200` when it accepted the message, `503` when it refused it, so the
-    /// sender sends it again. What is not an SRMP message is answered `400`
-    /// at once, its sender turned away, and the receive goes on.
+    /// `200` when it accepted the message; `401`, `403` or `422` when it
+    /// refused it, which the sender does not send again; `503` when it
+    /// failed, so the sender sends it again. What is not an SRMP message is
+    /// answered `400` at once, its sender turned away, and the receive goes
+    /// on.
     fn receive_up_to(&self, _most: usize) -> Result<Vec<Arrived>> {
         let ((taken, sender), reply) =
             self.inbound
