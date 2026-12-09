@@ -56,7 +56,7 @@ impl Envelope {
     pub fn queue(&self) -> &str {
         self.to
             .split_once("/msmq/")
-            .map_or("", |(_, queue)| queue.trim_end_matches('/'))
+            .map_or_default(|(_, queue)| queue.trim_end_matches('/'))
     }
 }
 

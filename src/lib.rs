@@ -107,6 +107,21 @@ pub struct MsmqTransport {
     inbound: Inbound,
 }
 
+#[cfg(feature = "default")]
+impl std::fmt::Debug for MsmqTransport {
+    /// Everything but the kept connections, which say nothing of
+    /// themselves.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MsmqTransport")
+            .field("bind", &self.bind)
+            .field("host", &self.host)
+            .field("next", &self.next)
+            .field("timeout", &self.timeout)
+            .field("inbound", &self.inbound)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What one POST earns at a far end: the message it carries and `200`, or
 /// `400` and the refusal where it is not an SRMP message.
 #[cfg(feature = "default")]
@@ -306,17 +321,15 @@ impl MsmqTransport {
             request,
             &body,
         )?;
-        if (200..300).contains(&response.status) {
-            Ok(())
-        } else {
+        (200..300).contains(&response.status).ok_or_else(|| {
             let detail = response
                 .text()
                 .map_or_else(|refused| refused.to_string(), str::to_string);
-            Err(TransportError {
+            TransportError {
                 message: format!("the queue answered {}: {detail}", response.status),
                 retryable: http::status::retryable(response.status),
-            })
-        }
+            }
+        })
     }
 }
 
@@ -595,6 +608,11 @@ mod tests {
             // which guards against a sender that never does; what was read
             // before either is kept.
             let mut heard = Vec::new();
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a hang-up and a read timeout both end the hearing; what was heard is \
+                          the answer"
+            )]
             let _ = connection.read_to_end(&mut heard);
             heard
         });
