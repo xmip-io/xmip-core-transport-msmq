@@ -385,12 +385,9 @@ mod tests {
 
     #[test]
     fn msmq_declares_its_settings_and_reads_through_them() {
-        use xcore::settings::Given;
-        assert_eq!(MsmqTransport::SETTINGS.problems(), [] as [String; 0]);
-        let given = [
-            ("host".to_string(), Given::Text("node-a".to_string())),
-            ("timeout".to_string(), Given::Text("10s".to_string())),
-        ];
+        use xcore::settings::given;
+        MsmqTransport::SETTINGS.assert_sound();
+        let given = [given("host", "node-a"), given("timeout", "10s")];
         let built = MsmqTransport::open("0.0.0.0:80", Applies::Send, &given).expect("built");
         assert_eq!(built.host, "node-a");
         assert_eq!(built.timeout, Some(Duration::from_secs(10)));
