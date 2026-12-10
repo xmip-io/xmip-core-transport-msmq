@@ -25,10 +25,10 @@ pub(crate) const SCHEMES: Schemes = Schemes {
 /// # Errors
 /// Where the target names no host or no queue.
 pub fn queue_url(target: &str) -> Result<String> {
-    let url = target
-        .get(..7)
-        .filter(|head| head.eq_ignore_ascii_case("DIRECT="))
-        .map_or(target, |_| &target[7..]);
+    let url = match target.split_at_checked(7) {
+        Some((head, rest)) if head.eq_ignore_ascii_case("DIRECT=") => rest,
+        _ => target,
+    };
     let named = Target::parse(url)
         .ok()
         .filter(|named| named.is(SCHEMES.plain) || named.is(SCHEMES.secure))

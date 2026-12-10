@@ -8,6 +8,8 @@
 //! the estate's flat scan (`codec::xml`), by local name; a queue reads a
 //! few elements and one attribute out of it and never needs a tree.
 
+use std::borrow::Cow;
+
 use codec::xml::{escape, text};
 use transport::error::{Result, protocol_error};
 
@@ -22,30 +24,31 @@ pub const MSMQ: &str = "msmq.namespace.xml";
 /// The one action MSMQ sends a message with.
 pub const ACTION: &str = "MSMQ:default";
 
-/// What an envelope says.
+/// What an envelope says: borrowed from the sender's own text when one is
+/// composed, owned when one is parsed.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Envelope {
+pub struct Envelope<'a> {
     /// The message id, `uuid:<n>@<host>` as MSMQ forms it.
-    pub id: String,
+    pub id: Cow<'a, str>,
     /// The destination queue as a URL, `http://<host>/msmq/<queue>` or its
     /// `https://` form.
-    pub to: String,
+    pub to: Cow<'a, str>,
     /// The attachment the body travels as, its `Content-Id`.
-    pub body_id: String,
+    pub body_id: Cow<'a, str>,
     /// When the message was sent, seconds since 1970.
     pub sent_at: u64,
     /// When the message expires, seconds since 1970.
     pub expires_at: u64,
 }
 
-impl Envelope {
+impl<'a> Envelope<'a> {
     /// The envelope for a message to `to`, its body attached as `body_id`.
     #[must_use]
-    pub fn new(id: &str, to: &str, body_id: &str, sent_at: u64) -> Self {
+    pub fn new(id: &'a str, to: &'a str, body_id: &'a str, sent_at: u64) -> Self {
         Self {
-            id: id.to_string(),
-            to: to.to_string(),
-            body_id: body_id.to_string(),
+            id: Cow::Borrowed(id),
+            to: Cow::Borrowed(to),
+            body_id: Cow::Borrowed(body_id),
             sent_at,
             expires_at: sent_at.saturating_add(u64::from(u32::MAX)),
         }
@@ -56,13 +59,13 @@ impl Envelope {
     pub fn queue(&self) -> &str {
         self.to
             .split_once("/msmq/")
-            .map_or("", |(_, queue)| queue.trim_end_matches('/'))
+            .map_or_default(|(_, queue)| queue.trim_end_matches('/'))
     }
 }
 
 /// `envelope` as the XML text SRMP sends.
 #[must_use]
-pub fn compose(envelope: &Envelope) -> String {
+pub fn compose(envelope: &Envelope<'_>) -> String {
     format!(
         "<?xml version=\"1.0\"?>\
          <se:Envelope xmlns:se=\"{SOAP}\">\
@@ -93,7 +96,7 @@ pub fn compose(envelope: &Envelope) -> String {
 /// # Errors
 /// Where the text is not an SRMP envelope: no `path`, no `to`, no `id`,
 /// an action other than [`ACTION`], or a body that names no attachment.
-pub fn parse(xml: &str) -> Result<Envelope> {
+pub fn parse(xml: &str) -> Result<Envelope<'static>> {
     if !xml.contains("<se:Envelope") && !xml.contains(":Envelope") {
         return Err(protocol_error("not a SOAP envelope"));
     }
@@ -114,9 +117,9 @@ pub fn parse(xml: &str) -> Result<Envelope> {
         .and_then(|href| href.strip_prefix("cid:").map(str::to_string))
         .ok_or_else(|| protocol_error("a body that names no attachment"))?;
     Ok(Envelope {
-        id,
-        to,
-        body_id,
+        id: Cow::Owned(id),
+        to: Cow::Owned(to),
+        body_id: Cow::Owned(body_id),
         sent_at: number(xml, "sentAt")?,
         expires_at: number(xml, "expiresAt")?,
     })
@@ -130,6 +133,8 @@ fn number(xml: &str, name: &str) -> Result<u64> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     #[test]
@@ -150,7 +155,7 @@ mod tests {
 
     #[test]
     fn what_is_not_an_srmp_envelope_is_refused_for_the_reason_it_is_not() {
-        assert!(parse("<order/>").is_err(), "no envelope");
+        assert_matches!(parse("<order/>"), Err(_), "no envelope");
         let other = compose(&Envelope::new("uuid:1@a", "http://b/msmq/q", "x", 0))
             .replace("MSMQ:default", "MSMQ:ack");
         let error = parse(&other).expect_err("another action");
@@ -158,6 +163,6 @@ mod tests {
         assert!(!error.retryable);
         let no_body = compose(&Envelope::new("uuid:1@a", "http://b/msmq/q", "x", 0))
             .replace("href=\"cid:x\"", "");
-        assert!(parse(&no_body).is_err(), "no attachment");
+        assert_matches!(parse(&no_body), Err(_), "no attachment");
     }
 }

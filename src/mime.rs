@@ -19,11 +19,12 @@ pub fn content_type(boundary: &str) -> String {
     format!("multipart/related; boundary=\"{boundary}\"; type=\"text/xml\"")
 }
 
-/// One part as SRMP writes it: its type, its content id and its length.
+/// One part as SRMP writes it: its type, its content id and its length,
+/// and `body`, kept as it is handed over.
 #[must_use]
-pub fn part(content_type: &str, content_id: &str, bytes: &[u8]) -> Part {
-    let mut part = attached(content_type, content_id, bytes.len());
-    part.body = bytes.to_vec();
+pub fn part(content_type: &str, content_id: &str, body: Vec<u8>) -> Part {
+    let mut part = attached(content_type, content_id, body.len());
+    part.body = body;
     part
 }
 
@@ -48,18 +49,20 @@ pub fn parts(boundary: &str, body: &[u8]) -> Result<Vec<Part>> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     #[test]
     fn a_written_body_parses_back_with_binary_attachments_whole() {
         let written = vec![
-            part("text/xml", "envelope", b"<se:Envelope/>"),
+            part("text/xml", "envelope", b"<se:Envelope/>".to_vec()),
             part(
                 "application/octet-stream",
                 "body@xmip",
-                b"\r\n--x\r\n\x00\xff",
+                b"\r\n--x\r\n\x00\xff".to_vec(),
             ),
-            part("application/octet-stream", "empty", b""),
+            part("application/octet-stream", "empty", Vec::new()),
         ];
         let body = mime::write("MSMQ - SOAP boundary, 12345", &written);
         let back = parts("MSMQ - SOAP boundary, 12345", &body).expect("parsing");
@@ -75,7 +78,10 @@ mod tests {
             mime::boundary_of(&written, "multipart/related").expect("boundary"),
             "abc"
         );
-        assert!(parts("b", b"no boundary here").is_err());
-        assert!(parts("b", b"--b\r\nContent-Type: x\r\n\r\nnever closes").is_err());
+        assert_matches!(parts("b", b"no boundary here"), Err(_));
+        assert_matches!(
+            parts("b", b"--b\r\nContent-Type: x\r\n\r\nnever closes"),
+            Err(_)
+        );
     }
 }
