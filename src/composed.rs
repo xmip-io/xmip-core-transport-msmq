@@ -36,7 +36,7 @@ impl Composed {
     /// The POST's body around `outgoing`: what goes before it, the Stream
     /// as it is read, what goes after it.
     #[must_use]
-    pub fn body<'c>(&'c self, outgoing: &'c Outgoing<'_>) -> impl Body + 'c {
+    pub fn body<'c>(&'c self, outgoing: &'c Outgoing<'_>) -> impl Body {
         Around {
             composed: self,
             outgoing,
@@ -52,8 +52,15 @@ struct Around<'c, 'o> {
 
 impl Body for Around<'_, '_> {
     fn length(&self) -> u64 {
-        let around = self.composed.before.len() + self.composed.after.len();
-        around as u64 + self.outgoing.length()
+        // Two parts held in memory and a Stream under the ceiling `compose`
+        // holds it to: far from u64, so the sum is exact and never
+        // saturates.
+        let around = self
+            .composed
+            .before
+            .len()
+            .saturating_add(self.composed.after.len());
+        (around as u64).saturating_add(self.outgoing.length())
     }
 
     fn write_to(&self, sink: &mut dyn Write) -> Result<()> {
@@ -85,7 +92,7 @@ impl MsmqTransport {
             mime::part(
                 "text/xml",
                 &format!("envelope{n}@{}", self.host),
-                envelope::compose(&envelope).as_bytes(),
+                envelope::compose(&envelope).into_bytes(),
             ),
             mime::attached("application/octet-stream", &body_id, length),
         ];

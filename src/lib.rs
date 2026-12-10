@@ -1,4 +1,8 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)
+)]
 
 //! Streams that arrive as MSMQ messages over HTTP. One message is one
 //! Stream.
@@ -218,24 +222,26 @@ pub fn take(request: &Request) -> Result<Taken> {
         request.header_value("Content-Type").unwrap_or_default(),
         "multipart/related",
     )?;
-    let parts = mime::parts(boundary, &request.body)?;
+    let mut parts = mime::parts(boundary, &request.body)?;
     let first = parts
         .first()
         .ok_or_else(|| protocol_error("a message with no envelope"))?;
-    let envelope = std::str::from_utf8(&first.body).map_err(|refused| {
+    let envelope = str::from_utf8(&first.body).map_err(|refused| {
         protocol_error(format!(
             "an SRMP envelope that is not UTF-8 text: {refused}"
         ))
     })?;
     let envelope = envelope::parse(envelope)?;
-    let body = parts
+    let attached = parts
         .iter()
-        .find(|part| part.content_id() == Some(envelope.body_id.as_str()))
+        .position(|part| part.content_id() == Some(&*envelope.body_id))
         .ok_or_else(|| protocol_error(format!("no attachment {:?}", envelope.body_id)))?;
+    // Moved out of the parts, which are not read again, rather than copied.
+    let body = parts.swap_remove(attached).body;
     let host = request.header_value("Host").unwrap_or("localhost");
     Ok(Taken::new(
         format!("msmq://{host}/{queue}#{}", envelope.id),
-        body.body.clone(),
+        body,
     ))
 }
 
@@ -321,14 +327,11 @@ impl MsmqTransport {
             request,
             &body,
         )?;
-        (200..300).contains(&response.status).ok_or_else(|| {
+        http::status::answered(response.status, || {
             let detail = response
                 .text()
                 .map_or_else(|refused| refused.to_string(), str::to_string);
-            TransportError {
-                message: format!("the queue answered {}: {detail}", response.status),
-                retryable: http::status::retryable(response.status),
-            }
+            format!("the queue answered {}: {detail}", response.status)
         })
     }
 }
@@ -356,7 +359,7 @@ impl MsmqTransport {
 #[cfg(feature = "default")]
 impl Loopback for MsmqTransport {
     fn arrival_identity(&self) -> ArrivalIdentity {
-        http::server::REQUEST
+        server::REQUEST
     }
 
     fn ceiling(&self) -> Option<usize> {
@@ -379,6 +382,8 @@ impl Loopback for MsmqTransport {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
     use transport::{Configured, socket};
     use xcore::settings::Applies;
@@ -559,10 +564,11 @@ mod tests {
             queue_url("http://node-b/msmq/orders").expect("url"),
             "http://node-b/msmq/orders"
         );
-        assert!(queue_url("msmq://node-b").is_err(), "no queue");
-        assert!(queue_url("tcp://node-b/orders").is_err(), "not MSMQ");
-        assert!(
-            queue_url("http://node-b/orders").is_err(),
+        assert_matches!(queue_url("msmq://node-b"), Err(_), "no queue");
+        assert_matches!(queue_url("tcp://node-b/orders"), Err(_), "not MSMQ");
+        assert_matches!(
+            queue_url("http://node-b/orders"),
+            Err(_),
             "not under /msmq/"
         );
     }
@@ -581,7 +587,7 @@ mod tests {
                 "{target}"
             );
         }
-        assert!(queue_url("msmqs://node-b").is_err(), "no queue");
+        assert_matches!(queue_url("msmqs://node-b"), Err(_), "no queue");
         let near = MsmqTransport::new("127.0.0.1:0", "node-a");
         let request =
             composed(&near, "https://node-b:8443/msmq/orders", b"fits").expect("composed");
@@ -690,7 +696,7 @@ mod tests {
             arrived.origin_uri
         );
         assert_eq!(msmq.name(), "msmq");
-        assert!(msmq.refuses(&[0, 0xff]).is_none(), "bytes are bytes");
+        assert_matches!(msmq.refuses(&[0, 0xff]), None, "bytes are bytes");
     }
 
     #[test]

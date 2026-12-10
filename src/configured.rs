@@ -2,9 +2,8 @@
 //! read through (`declaration.rs`; ADR-0064, amendments 2026-09-26 and
 //! 2026-11-26).
 
-use std::time::Duration;
-
 use transport::Configured;
+use transport::configured::Keeping;
 use transport::error::Result;
 use xcore::settings::{Read, Settings};
 
@@ -32,11 +31,14 @@ impl Configured for MsmqTransport {
         ))
     }
 
-    /// Each caller's turn on a Receive Location taking at most `turn`.
-    fn turning_within(mut self, turn: Duration) -> Self {
-        self.inbound = self.inbound.turning_within(turn);
-        self
-    }
+    /// The listener every receive takes from, bound where a Receive
+    /// Location's queue listens ([`MsmqTransport::bind`]), and each
+    /// caller's turn on it.
+    const KEPT: Option<Keeping<Self>> = Some(Keeping {
+        kept: |me| &me.inbound,
+        kept_mut: |me| &mut me.inbound,
+        bind: Self::bind,
+    });
 
     /// Each caller's turn on a Receive Location, and an HTTP/2 peer's
     /// frames in a span both ways, counted on `clock`.
@@ -45,16 +47,12 @@ impl Configured for MsmqTransport {
         self.connections = self.connections.timed_by(clock);
         self
     }
-
-    /// The listener every receive takes from, bound where a Receive
-    /// Location's queue listens.
-    fn listening(&self) -> Result<Option<&str>> {
-        self.inbound.bound(|| self.bind()).map(Some)
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use xcore::settings::Applies;
 
