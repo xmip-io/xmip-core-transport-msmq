@@ -290,11 +290,13 @@ impl Transport for MsmqTransport {
                     }
                 })?;
         let reply = reply.ok_or_else(|| protocol_error("a message answered unheard"))?;
-        Ok(vec![sender.on(Arrived::whole(
-            taken.origin_uri,
-            taken.bytes,
-            reply.acknowledgement(verdict),
-        ))])
+        let origin = taken.origin_uri;
+        let arrival = Arrived::whole(origin.clone(), taken.bytes, reply.acknowledgement(verdict));
+        let arrival = match origin.split_once('#') {
+            Some((queue, id)) => arrival.with_record(&["msmq", queue, id]),
+            None => arrival,
+        };
+        Ok(vec![sender.on(arrival)])
     }
 
     fn sending(&self) -> transport::Sending {
@@ -498,6 +500,7 @@ mod tests {
         });
         let first = queue.receive().expect("first").remove(0);
         assert!(first.defers(), "the sender waits for the verdict");
+        assert!(first.source_record().is_some());
         first.failed().expect("answered");
         let second = queue.receive().expect("second").remove(0);
         assert_eq!(second.taken().expect("taken").bytes, b"second try");
