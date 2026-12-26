@@ -291,11 +291,7 @@ impl Transport for MsmqTransport {
                 })?;
         let reply = reply.ok_or_else(|| protocol_error("a message answered unheard"))?;
         let origin = taken.origin_uri;
-        let arrival = Arrived::whole(origin.clone(), taken.bytes, reply.acknowledgement(verdict));
-        let arrival = match origin.split_once('#') {
-            Some((queue, id)) => arrival.with_record(&["msmq", queue, id]),
-            None => arrival,
-        };
+        let arrival = Arrived::whole(origin, taken.bytes, reply.acknowledgement(verdict));
         Ok(vec![sender.on(arrival)])
     }
 
@@ -500,7 +496,8 @@ mod tests {
         });
         let first = queue.receive().expect("first").remove(0);
         assert!(first.defers(), "the sender waits for the verdict");
-        assert!(first.source_record().is_some());
+        // The message id is its sender's, so it is no record.
+        assert!(first.source_record().is_none());
         first.failed().expect("answered");
         let second = queue.receive().expect("second").remove(0);
         assert_eq!(second.taken().expect("taken").bytes, b"second try");

@@ -50,6 +50,12 @@ error the sender does not send again; or `503` when Xmip could not complete
 the cycle, so the sender keeps the message and sends it again. The answer is
 the one the request always had, written later: no added round trip.
 
+A node that dies after its Ledger has the message and before it answers is
+sent it again, so a receive is at least once. The message id is its sender's,
+and one that starts again may count from one again, so it is no record of what
+was received (`Arrived::with_record`). Until 2026-12-25 it was, and a second
+message under an id already seen was answered `200` and lost.
+
 ## The deduplication key
 
 A keyed send (the key `Transport::send_from` is handed, `Outgoing::key`) carries the Journey's identifier in the SRMP envelope's message id, `uuid:<key>@<host>` (`MsmqTransport::compose`), the same on every attempt on one Journey and from every node, `host` being the Location's configured name. A receiving queue manager and its consumer tell a message sent again from one held by that id. An unkeyed `send` is numbered by its sender, `uuid:<n>@<host>`.
