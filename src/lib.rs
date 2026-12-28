@@ -95,10 +95,6 @@ pub const fn ceiling() -> usize {
     4 * 1024 * 1024
 }
 
-/// The boundary every message this transport composes travels under.
-#[cfg(feature = "default")]
-const BOUNDARY: &str = "MSMQ - SOAP boundary, 12345";
-
 #[cfg(feature = "default")]
 pub struct MsmqTransport {
     bind: String,
@@ -301,6 +297,10 @@ impl Transport for MsmqTransport {
         )
     }
 
+    fn taking(&self) -> transport::Taking {
+        transport::Taking::Whole("a message is one request, its envelope and attachment read whole")
+    }
+
     /// POST the Message as one message to the queue the target names, its
     /// attachment written as it is read. The key goes in the SRMP
     /// envelope's message id, `uuid:<key>@<host>`, by which the receiving
@@ -397,6 +397,19 @@ mod tests {
         let mut request = composed.request;
         request.body = [&composed.before[..], bytes, &composed.after[..]].concat();
         Ok(request)
+    }
+
+    #[test]
+    fn a_payload_holding_another_messages_boundary_travels_whole() {
+        let near = MsmqTransport::new("127.0.0.1:0", "node-a");
+        let url = "http://node-b/msmq/orders";
+        let other = composed(&near, url, b"first").expect("composed");
+        let kind = |request: &Request| request.header_value("Content-Type").map(str::to_string);
+        let said = kind(&other).expect("a type");
+        let payload = [b"\r\n--", &other.body[..], said.as_bytes()].concat();
+        let request = composed(&near, url, &payload).expect("composed");
+        assert_ne!(kind(&request), Some(said), "drawn for each message");
+        assert_eq!(take(&request).expect("taken").bytes, payload);
     }
 
     #[test]

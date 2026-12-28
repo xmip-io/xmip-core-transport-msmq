@@ -17,10 +17,12 @@ use transport::Outgoing;
 use transport::error::{Result, classify};
 
 use crate::envelope::{self, Envelope};
-use crate::{BOUNDARY, MsmqTransport, mime, now};
+use crate::{MsmqTransport, mime, now};
 
 /// A POST composed around a Stream of a known length: its head, and what
-/// its multipart body carries before the Stream and after it.
+/// its multipart body carries before the Stream and after it, under a
+/// boundary drawn for it alone (`codec::mime::boundary`), so no Stream holds
+/// it and ends its own part.
 #[derive(Debug)]
 pub struct Composed {
     /// The POST's head: its target, `Host`, `Content-Type` and SOAP action.
@@ -97,15 +99,16 @@ impl MsmqTransport {
             mime::attached("application/octet-stream", &body_id, length),
         ];
         let endpoint = Endpoint::parse(url)?;
+        let boundary = codec::mime::boundary();
         let request = Request::new("POST", endpoint.path())
             .header("Host", &endpoint.authority())
-            .header("Content-Type", &mime::content_type(BOUNDARY))
+            .header("Content-Type", &mime::content_type(&boundary))
             .header("SOAPAction", "\"MSMQMessage\"")
             .header("Proxy-Accept", "NonInteractiveClient");
         Ok(Composed {
             request,
-            before: codec::mime::leading(BOUNDARY, &parts),
-            after: codec::mime::closing(BOUNDARY),
+            before: codec::mime::leading(&boundary, &parts),
+            after: codec::mime::closing(&boundary),
         })
     }
 }
