@@ -112,7 +112,7 @@ pub fn parse(xml: &str) -> Result<Envelope<'static>> {
     let to = text(xml, "to")?.ok_or_else(|| protocol_error("an envelope with no destination"))?;
     let id = text(xml, "id")?.ok_or_else(|| protocol_error("an envelope with no message id"))?;
     // The attachment is named by the `Body` inside the SOAP `Body`.
-    let body = codec::xml::content(xml, "Body").unwrap_or_default();
+    let body = codec::xml::content(xml, "Body")?.unwrap_or_default();
     let body_id = codec::xml::attribute(body, "Body", "href")?
         .and_then(|href| href.strip_prefix("cid:").map(str::to_string))
         .ok_or_else(|| protocol_error("a body that names no attachment"))?;
