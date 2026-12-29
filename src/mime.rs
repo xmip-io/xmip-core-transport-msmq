@@ -34,9 +34,9 @@ pub fn part(content_type: &str, content_id: &str, body: Vec<u8>) -> Part {
 #[must_use]
 pub fn attached(content_type: &str, content_id: &str, length: usize) -> Part {
     Part::new(Vec::new())
-        .header("Content-Type", content_type)
+        .header(codec::header::CONTENT_TYPE, content_type)
         .header("Content-Id", &format!("<{content_id}>"))
-        .header("Content-Length", &length.to_string())
+        .header(codec::header::CONTENT_LENGTH, &length.to_string())
 }
 
 /// The parts of an SRMP body under `boundary`.
@@ -56,26 +56,29 @@ mod tests {
     #[test]
     fn a_written_body_parses_back_with_binary_attachments_whole() {
         let written = vec![
-            part("text/xml", "envelope", b"<se:Envelope/>".to_vec()),
+            part(mime::TEXT_XML, "envelope", b"<se:Envelope/>".to_vec()),
             part(
-                "application/octet-stream",
+                mime::OCTET_STREAM,
                 "body@xmip",
                 b"\r\n--x\r\n\x00\xff".to_vec(),
             ),
-            part("application/octet-stream", "empty", Vec::new()),
+            part(mime::OCTET_STREAM, "empty", Vec::new()),
         ];
         let body = mime::write("MSMQ - SOAP boundary, 12345", &written);
         let back = parts("MSMQ - SOAP boundary, 12345", &body).expect("parsing");
         assert_eq!(back, written);
         assert_eq!(back[1].content_id(), Some("body@xmip"));
-        assert_eq!(back[1].header_value("content-length"), Some("9"));
+        assert_eq!(
+            back[1].header_value(codec::header::CONTENT_LENGTH),
+            Some("9")
+        );
     }
 
     #[test]
     fn the_type_written_declares_its_boundary_and_a_broken_body_is_refused() {
         let written = content_type("abc");
         assert_eq!(
-            mime::boundary_of(&written, "multipart/related").expect("boundary"),
+            mime::boundary_of(&written, mime::RELATED).expect("boundary"),
             "abc"
         );
         assert_matches!(parts("b", b"no boundary here"), Err(_));

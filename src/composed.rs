@@ -92,18 +92,18 @@ impl MsmqTransport {
         let envelope = Envelope::new(&id, url, &body_id, now());
         let parts = [
             mime::part(
-                "text/xml",
+                codec::mime::TEXT_XML,
                 &format!("envelope{n}@{}", self.host),
                 envelope::compose(&envelope).into_bytes(),
             ),
-            mime::attached("application/octet-stream", &body_id, length),
+            mime::attached(codec::mime::OCTET_STREAM, &body_id, length),
         ];
         let endpoint = Endpoint::parse(url)?;
         let boundary = codec::mime::boundary();
         let request = Request::new("POST", endpoint.path())
-            .header("Host", &endpoint.authority())
-            .header("Content-Type", &mime::content_type(&boundary))
-            .header("SOAPAction", "\"MSMQMessage\"")
+            .header(codec::header::HOST, &endpoint.authority())
+            .header(codec::header::CONTENT_TYPE, &mime::content_type(&boundary))
+            .header(codec::header::SOAP_ACTION, "\"MSMQMessage\"")
             .header("Proxy-Accept", "NonInteractiveClient");
         Ok(Composed {
             request,

@@ -215,8 +215,10 @@ pub fn take(request: &Request) -> Result<Taken> {
         .filter(|queue| !queue.is_empty())
         .ok_or_else(|| protocol_error(format!("{:?} is not /msmq/<queue>", request.path)))?;
     let boundary = codec::mime::boundary_of(
-        request.header_value("Content-Type").unwrap_or_default(),
-        "multipart/related",
+        request
+            .header_value(codec::header::CONTENT_TYPE)
+            .unwrap_or_default(),
+        codec::mime::RELATED,
     )?;
     let mut parts = mime::parts(boundary, &request.body)?;
     let first = parts
@@ -234,7 +236,9 @@ pub fn take(request: &Request) -> Result<Taken> {
         .ok_or_else(|| protocol_error(format!("no attachment {:?}", envelope.body_id)))?;
     // Moved out of the parts, which are not read again, rather than copied.
     let body = parts.swap_remove(attached).body;
-    let host = request.header_value("Host").unwrap_or("localhost");
+    let host = request
+        .header_value(codec::header::HOST)
+        .unwrap_or("localhost");
     Ok(Taken::new(
         format!("msmq://{host}/{queue}#{}", envelope.id),
         body,
@@ -404,7 +408,11 @@ mod tests {
         let near = MsmqTransport::new("127.0.0.1:0", "node-a");
         let url = "http://node-b/msmq/orders";
         let other = composed(&near, url, b"first").expect("composed");
-        let kind = |request: &Request| request.header_value("Content-Type").map(str::to_string);
+        let kind = |request: &Request| {
+            request
+                .header_value(codec::header::CONTENT_TYPE)
+                .map(str::to_string)
+        };
         let said = kind(&other).expect("a type");
         let payload = [b"\r\n--", &other.body[..], said.as_bytes()].concat();
         let request = composed(&near, url, &payload).expect("composed");
@@ -540,7 +548,7 @@ mod tests {
         });
         let refused = far_end.accept_one(&listener).expect_err("not multipart");
         assert!(!refused.retryable);
-        assert!(refused.message.contains("multipart/related"), "{refused}");
+        assert!(refused.message.contains(codec::mime::RELATED), "{refused}");
         let sent = sender.join().expect("thread").expect_err("answered 400");
         assert!(sent.message.contains("400"), "{sent}");
     }
@@ -601,7 +609,10 @@ mod tests {
         let near = MsmqTransport::new("127.0.0.1:0", "node-a");
         let request =
             composed(&near, "https://node-b:8443/msmq/orders", b"fits").expect("composed");
-        assert_eq!(request.header_value("Host"), Some("node-b:8443"));
+        assert_eq!(
+            request.header_value(codec::header::HOST),
+            Some("node-b:8443")
+        );
         assert_eq!(request.path, "/msmq/orders");
     }
 
@@ -674,7 +685,7 @@ mod tests {
         assert!(!error.retryable);
         assert!(error.message.contains("4194304"), "{error}");
         let request = composed(&near, "http://node-b/msmq/orders", b"fits").expect("fits");
-        assert_eq!(request.header_value("Host"), Some("node-b"));
+        assert_eq!(request.header_value(codec::header::HOST), Some("node-b"));
         assert_eq!(request.path, "/msmq/orders");
         assert_eq!(near.name(), "msmq");
         assert_eq!(near.directions(), Directions::BOTH);
