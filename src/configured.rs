@@ -40,6 +40,16 @@ impl Configured for MsmqTransport {
         bind: Self::bind,
     });
 
+    /// A Receive Location entered in a scheme that asks for TLS answered by
+    /// the node's guard (`Inbound::guarded_by`).
+    #[cfg(feature = "tls")]
+    fn guarded_by(mut self, guard: Option<&transport::Guard>) -> Result<Self> {
+        self.inbound = self
+            .inbound
+            .guarded_by(&self.bind, &crate::queue::SCHEMES, guard);
+        Ok(self)
+    }
+
     /// Each caller's turn on a Receive Location, and an HTTP/2 peer's
     /// frames in a span both ways, counted on `clock`.
     fn timed_by(mut self, clock: &std::sync::Arc<dyn xcore::Clock>) -> Self {

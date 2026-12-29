@@ -175,7 +175,7 @@ impl MsmqTransport {
     /// # Errors
     /// Where the address is taken, malformed, or not permitted.
     pub fn bind(&self) -> Result<(TcpListener, String)> {
-        server::listen(&self.bind, &queue::SCHEMES)
+        self.inbound.listen(&self.bind, &queue::SCHEMES)
     }
 
     /// Take one message from an already-bound listener: one POST, read,
@@ -188,7 +188,7 @@ impl MsmqTransport {
         let clock = std::sync::Arc::clone(self.connections.clock());
         server::serve_one_from(listener, self.timeout, clock, |request, peer| {
             let (taken, response) = answer(request);
-            let sender = server::Sender::of(request, peer);
+            let sender = server::Sender::of(request, &peer);
             (taken.map(|taken| sender.taken(taken)), response)
         })?
     }
